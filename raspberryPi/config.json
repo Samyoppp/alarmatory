@@ -1,19 +1,12 @@
 {
   "zipties": {
-    "weightUsed": 6.36,
+    "weightUsed": 20.34,
     "weightFull": 6.0,
     "alertThreshold": 0.2,
     "warningThreshold": 0.3,
-    "calibrationFactor": 27000.0
+    "calibrationFactor": 25000.0
   },
   "gluesticks": {
-    "weightUsed": 0.0,
-    "weightFull": 6.0,
-    "alertThreshold": 0.2,
-    "warningThreshold": 0.3,
-    "calibrationFactor": 26999.0
-  },
-  "screws": {
     "weightUsed": 0.0,
     "weightFull": 6.0,
     "alertThreshold": 0.2,
