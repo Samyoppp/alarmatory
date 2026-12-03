@@ -17,7 +17,9 @@ const int SCK_PIN = 6;
 
 HX711 scale;
 Preferences preferences;
-float calibration_factor = 26999.0; // Default, overridden by flash/MQTT
+float calibration_factor = 26999.0;       // Default, overridden by flash/MQTT
+unsigned long measure_interval_ms = 10000UL; // Default 10s (10000 ms), overridden by flash/MQTT
+unsigned long lastMsg = 0;
 
 // Status LED Pins
 const int redPin = 2;
@@ -29,6 +31,7 @@ const char* consumableName = "zipties";
 
 String statusTopic;
 String calTopic;
+String freqTopic;
 
 WiFiClient espClient;
 PubSubClient client(espClient);
@@ -79,7 +82,6 @@ void callback(char* topic, byte* payload, unsigned int length) {
       calibration_factor = newFactor;
       scale.set_scale(calibration_factor);
 
-      // Persist to non-volatile flash so it survives reboots/deep sleep
       preferences.begin("alarmatory", false);
       preferences.putFloat("cal_factor", calibration_factor);
       preferences.end();
@@ -90,7 +92,29 @@ void callback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // 2. Handle LED Status feedback from Pi
+  // 2. Handle Per-Bin Measurement Interval updates (in seconds) from Pi
+  if (topicStr == freqTopic) {
+    unsigned long newSec = (unsigned long)msg.toInt();
+    if (newSec >= 1) {
+      unsigned long newMs = newSec * 1000UL;
+      if (newMs != measure_interval_ms) {
+        measure_interval_ms = newMs;
+
+        preferences.begin("alarmatory", false);
+        preferences.putULong("measure_sec", newSec);
+        preferences.end();
+
+        // Force an immediate reading on the next loop cycle
+        lastMsg = millis() - measure_interval_ms;
+
+        Serial.print("Updated & saved measurement interval (sec): ");
+        Serial.println(newSec);
+      }
+    }
+    return;
+  }
+
+  // 3. Handle LED Status feedback from Pi
   if (topicStr == statusTopic) {
     if (msg == "1") {
       setLEDStatus(HIGH, LOW, LOW);
@@ -112,6 +136,7 @@ void reconnect() {
       Serial.println("connected to Mosquitto!");
       client.subscribe(statusTopic.c_str());
       client.subscribe(calTopic.c_str());
+      client.subscribe(freqTopic.c_str());
     } else {
       Serial.print("failed, rc=");
       Serial.print(client.state());
@@ -131,16 +156,23 @@ void setup() {
 
   statusTopic = "alarmatory/status/" + String(consumableName);
   calTopic = "alarmatory/cal/" + String(consumableName);
+  freqTopic = "alarmatory/freq/" + String(consumableName);
 
-  // Load saved calibration factor from NVS flash
+  // Load saved calibration factor and measurement interval from NVS flash
   preferences.begin("alarmatory", true);
   calibration_factor = preferences.getFloat("cal_factor", 26999.0);
+  unsigned long savedSec = preferences.getULong("measure_sec", 10UL);
   preferences.end();
+
+  if (savedSec < 1) savedSec = 10UL;
+  measure_interval_ms = savedSec * 1000UL;
 
   setup_wifi();
   
   Serial.print("Loaded calibration_factor: ");
   Serial.println(calibration_factor);
+  Serial.print("Loaded measure_interval (sec): ");
+  Serial.println(savedSec);
 
   // Initialize scale hardware
   scale.begin(DT_PIN, SCK_PIN);
@@ -157,8 +189,7 @@ void loop() {
   }
   client.loop();
 
-  static unsigned long lastMsg = 0;
-  if ((millis() - lastMsg > 1000)) {
+  if (millis() - lastMsg >= measure_interval_ms) {
     lastMsg = millis();
 
     float weightNow = scale.get_units(3);
