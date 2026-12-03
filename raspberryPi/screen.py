@@ -17,6 +17,18 @@ MQTT_TOPIC = "alarmatory/ui"
 MAX_BINS = 10
 
 
+def format_interval_display(seconds):
+    """Formats seconds into a readable button label (e.g., '43200s (12h)')."""
+    sec = int(seconds)
+    if sec % 86400 == 0:
+        return f"{sec}s ({sec // 86400}d)"
+    if sec % 3600 == 0:
+        return f"{sec}s ({sec // 3600}h)"
+    if sec >= 60 and sec % 60 == 0:
+        return f"{sec}s ({sec // 60}m)"
+    return f"{sec}s"
+
+
 class TouchKeypad(tk.Toplevel):
     """On-screen numeric keypad for editing calibration values without a keyboard."""
     def __init__(self, parent, field_label, initial_val, on_confirm):
@@ -90,6 +102,110 @@ class TouchKeypad(tk.Toplevel):
     def confirm(self):
         try:
             val = float(self.current_str) if self.current_str else 0.0
+            self.on_confirm(val)
+            self.destroy()
+        except ValueError:
+            pass
+
+
+class IntervalKeypad(tk.Toplevel):
+    """Numeric keypad + quick presets for setting a bin's measurement interval (in seconds)."""
+    def __init__(self, parent, bin_name, initial_sec, on_confirm):
+        super().__init__(parent)
+        self.title(f"{bin_name.upper()} Measurement Frequency")
+        self.configure(bg="#1e1e1e")
+        self.geometry("420x480")
+        self.transient(parent)
+        self.grab_set()
+
+        self.on_confirm = on_confirm
+        self.current_str = str(int(initial_sec))
+
+        tk.Label(
+            self, text=f"{bin_name.upper()}: Interval (Seconds)",
+            font=("Helvetica", 15, "bold"), bg="#1e1e1e", fg="#cccccc"
+        ).pack(pady=(10, 4))
+
+        self.display = tk.Label(
+            self, text=self.current_str, font=("Helvetica", 24, "bold"),
+            bg="#2d2d30", fg="#4ec9b0", relief="sunken", anchor="e", padx=12, pady=6
+        )
+        self.display.pack(fill="x", padx=20, pady=6)
+
+        # Quick preset buttons for common test & production intervals
+        preset_frame = tk.Frame(self, bg="#1e1e1e")
+        preset_frame.pack(fill="x", padx=20, pady=4)
+
+        presets = [
+            ("10s (Test)", 10),
+            ("1h (3600s)", 3600),
+            ("12h (2x/Day)", 43200),
+            ("24h (1x/Day)", 86400),
+        ]
+        for label, sec in presets:
+            tk.Button(
+                preset_frame, text=label, font=("Helvetica", 11, "bold"),
+                bg="#2d2d30", fg="#dcdcaa", activebackground="#007acc",
+                pady=6, command=lambda s=sec: self.set_preset(s)
+            ).pack(side="left", expand=True, fill="x", padx=2)
+
+        grid_frame = tk.Frame(self, bg="#1e1e1e")
+        grid_frame.pack(expand=True, fill="both", padx=20, pady=6)
+
+        buttons = [
+            ("7", 0, 0), ("8", 0, 1), ("9", 0, 2),
+            ("4", 1, 0), ("5", 1, 1), ("6", 1, 2),
+            ("1", 2, 0), ("2", 2, 1), ("3", 2, 2),
+            ("Clear", 3, 0), ("0", 3, 1), ("⌫", 3, 2),
+        ]
+
+        for r in range(4):
+            grid_frame.rowconfigure(r, weight=1)
+        for c in range(3):
+            grid_frame.columnconfigure(c, weight=1)
+
+        for label, r, c in buttons:
+            btn = tk.Button(
+                grid_frame, text=label, font=("Helvetica", 16, "bold"),
+                bg="#3e3e42", fg="#ffffff", activebackground="#007acc",
+                command=lambda l=label: self.press_key(l)
+            )
+            btn.grid(row=r, column=c, sticky="nsew", padx=4, pady=4)
+
+        action_frame = tk.Frame(self, bg="#1e1e1e")
+        action_frame.pack(fill="x", padx=20, pady=(4, 14))
+
+        tk.Button(
+            action_frame, text="Cancel", font=("Helvetica", 14, "bold"),
+            bg="#8b1e1e", fg="#ffffff", pady=8, command=self.destroy
+        ).pack(side="left", expand=True, fill="x", padx=(0, 5))
+
+        tk.Button(
+            action_frame, text="OK", font=("Helvetica", 14, "bold"),
+            bg="#1e5631", fg="#ffffff", pady=8, command=self.confirm
+        ).pack(side="right", expand=True, fill="x", padx=(5, 0))
+
+    def set_preset(self, sec):
+        self.current_str = str(sec)
+        self.display.config(text=self.current_str)
+
+    def press_key(self, key):
+        if key == "⌫":
+            self.current_str = self.current_str[:-1]
+        elif key == "Clear":
+            self.current_str = ""
+        else:
+            if self.current_str == "0":
+                self.current_str = key
+            else:
+                self.current_str += key
+        self.display.config(text=self.current_str if self.current_str else "0")
+
+    def confirm(self):
+        try:
+            val = int(self.current_str) if self.current_str else 10
+            if val < 1:
+                val = 1
             self.on_confirm(val)
             self.destroy()
         except ValueError:
@@ -243,7 +359,6 @@ class VolumeOverlay(tk.Frame):
         self.bin_names = list(consumables.keys())
         self.selected_tab = self.bin_names[0] if self.bin_names else "ALL"
 
-        # Top Bar
         top_bar = tk.Frame(self, bg="#007acc", pady=8, padx=10)
         top_bar.pack(fill="x")
         tk.Label(
@@ -257,7 +372,6 @@ class VolumeOverlay(tk.Frame):
             padx=10, pady=4, command=self.confirm_reset
         ).pack(side="right", padx=4)
 
-        # Horizontally Scrollable Bin Selector Bar (same style as Calibration Menu)
         tab_wrapper = tk.Frame(self, bg="#1e1e1e", height=64)
         tab_wrapper.pack(fill="x", padx=20, pady=(8, 4))
         tab_wrapper.pack_propagate(False)
@@ -272,7 +386,6 @@ class VolumeOverlay(tk.Frame):
         self.tab_buttons = {}
         self.build_tabs()
 
-        # Stats Summary Strip
         stats_frame = tk.Frame(self, bg="#252526", bd=2, relief="ridge", padx=16, pady=8)
         stats_frame.pack(fill="x", padx=20, pady=4)
 
@@ -288,7 +401,6 @@ class VolumeOverlay(tk.Frame):
         )
         self.stat_right.pack(side="right")
 
-        # Main Graph Canvas Area
         graph_wrapper = tk.Frame(self, bg="#252526", bd=2, relief="ridge", padx=10, pady=10)
         graph_wrapper.pack(expand=True, fill="both", padx=20, pady=4)
 
@@ -296,7 +408,6 @@ class VolumeOverlay(tk.Frame):
         self.graph_canvas.pack(fill="both", expand=True)
         self.graph_canvas.bind("<Configure>", lambda e: self.draw_graph())
 
-        # Bottom Back Button
         bottom_bar = tk.Frame(self, bg="#1e1e1e", pady=10)
         bottom_bar.pack(fill="x", padx=20)
 
@@ -369,7 +480,6 @@ class VolumeOverlay(tk.Frame):
         plot_h = h - pad_top - pad_bottom
 
         if self.selected_tab == "ALL":
-            # Compare total yearly kg used across every bin
             labels = [b.upper() for b in self.bin_names]
             values = [sum(get_yearly_monthly_totals(b, self.current_year)) for b in self.bin_names]
             total_year = sum(values)
@@ -378,7 +488,6 @@ class VolumeOverlay(tk.Frame):
             self.stat_right.config(text=f"Combined Lifetime: {total_lifetime:.2f} kg")
             bar_color = "#4ec9b0"
         else:
-            # 12-month Jan-Dec breakdown for the selected consumable
             labels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
             values = get_yearly_monthly_totals(self.selected_tab, self.current_year)
             total_year = sum(values)
@@ -390,9 +499,8 @@ class VolumeOverlay(tk.Frame):
             bar_color = "#007acc"
 
         max_val = max(values) if values else 0.0
-        y_max = max(max_val * 1.2, 1.0)  # Minimum 1.0 kg scale when empty
+        y_max = max(max_val * 1.2, 1.0)
 
-        # Draw horizontal grid lines and Y-axis kg labels
         grid_steps = 4
         for i in range(grid_steps + 1):
             frac = i / grid_steps
@@ -401,7 +509,6 @@ class VolumeOverlay(tk.Frame):
             c.create_line(pad_left, y, pad_left + plot_w, y, fill="#333333", dash=(3, 3))
             c.create_text(pad_left - 8, y, text=val_label, fill="#aaaaaa", font=("Helvetica", 11), anchor="e")
 
-        # Draw X and Y axes
         c.create_line(pad_left, pad_top, pad_left, pad_top + plot_h, fill="#888888", width=2)
         c.create_line(pad_left, pad_top + plot_h, pad_left + plot_w, pad_top + plot_h, fill="#888888", width=2)
 
@@ -420,7 +527,6 @@ class VolumeOverlay(tk.Frame):
             y1 = pad_top + plot_h
             y0 = y1 - bar_h
 
-            # Highlight current month if viewing single bin
             fill_col = bar_color
             if self.selected_tab != "ALL" and (idx + 1) == datetime.now().month:
                 fill_col = "#4ec9b0"
@@ -511,7 +617,7 @@ class TechnicalCalibrationOverlay(tk.Frame):
 
 
 class CalibrationOverlay(tk.Frame):
-    """Full-screen calibration menu supporting up to 10 bins with Add/Delete & scrolling."""
+    """Full-screen calibration menu supporting up to 10 bins with per-bin measurement frequency."""
     def __init__(self, parent, mqtt_client, on_close):
         super().__init__(parent, bg="#1e1e1e")
         self.mqtt_client = mqtt_client
@@ -525,7 +631,8 @@ class CalibrationOverlay(tk.Frame):
                 "weightFull": item.weightFull,
                 "alertThreshold": item.alertThreshold,
                 "warningThreshold": item.warningThreshold,
-                "calibrationFactor": item.calibrationFactor
+                "calibrationFactor": item.calibrationFactor,
+                "measureInterval": item.measureInterval
             }
 
         self.selected_name = list(self.buffer.keys())[0]
@@ -561,14 +668,15 @@ class CalibrationOverlay(tk.Frame):
         self.tab_buttons = {}
         self.rebuild_tabs()
 
-        self.fields_frame = tk.Frame(self, bg="#252526", bd=2, relief="ridge", padx=20, pady=10)
+        self.fields_frame = tk.Frame(self, bg="#252526", bd=2, relief="ridge", padx=20, pady=8)
         self.fields_frame.pack(expand=True, fill="both", padx=20, pady=4)
 
         self.field_defs = [
             ("weightUsed", "Weight Used (kg)"),
             ("weightFull", "Full Bin Weight (kg)"),
             ("alertThreshold", "Alert Threshold (0.0 - 1.0)"),
-            ("warningThreshold", "Warning Threshold (0.0 - 1.0)")
+            ("warningThreshold", "Warning Threshold (0.0 - 1.0)"),
+            ("measureInterval", "Measure Interval (sec)")
         ]
         self.value_buttons = {}
 
@@ -578,25 +686,25 @@ class CalibrationOverlay(tk.Frame):
             self.fields_frame.columnconfigure(1, weight=1)
 
             tk.Label(
-                self.fields_frame, text=label, font=("Helvetica", 16, "bold"),
+                self.fields_frame, text=label, font=("Helvetica", 15, "bold"),
                 bg="#252526", fg="#ffffff", anchor="w"
-            ).grid(row=idx, column=0, sticky="w", pady=4)
+            ).grid(row=idx, column=0, sticky="w", pady=3)
 
             val_btn = tk.Button(
-                self.fields_frame, text="0.0", font=("Helvetica", 18, "bold"),
+                self.fields_frame, text="0.0", font=("Helvetica", 16, "bold"),
                 bg="#3e3e42", fg="#4ec9b0", activebackground="#007acc",
-                width=12, pady=5, command=lambda k=key, l=label: self.open_keypad(k, l)
+                width=14, pady=4, command=lambda k=key, l=label: self.open_keypad(k, l)
             )
-            val_btn.grid(row=idx, column=1, sticky="e", pady=4)
+            val_btn.grid(row=idx, column=1, sticky="e", pady=3)
             self.value_buttons[key] = val_btn
 
-        self.fields_frame.rowconfigure(4, weight=1)
+        self.fields_frame.rowconfigure(5, weight=1)
         self.delete_btn = tk.Button(
             self.fields_frame, text="Delete Selected Bin", font=("Helvetica", 14, "bold"),
             bg="#5a1d1d", fg="#f48771", activebackground="#8b1e1e",
-            pady=6, command=self.confirm_delete_bin
+            pady=5, command=self.confirm_delete_bin
         )
-        self.delete_btn.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 2))
+        self.delete_btn.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(6, 2))
 
         bottom_bar = tk.Frame(self, bg="#1e1e1e", pady=10)
         bottom_bar.pack(fill="x", padx=20)
@@ -645,7 +753,8 @@ class CalibrationOverlay(tk.Frame):
             "weightFull": 6.0,
             "alertThreshold": 0.2,
             "warningThreshold": 0.3,
-            "calibrationFactor": 26999.0
+            "calibrationFactor": 26999.0,
+            "measureInterval": 10
         }
         self.rebuild_tabs()
         self.select_consumable(new_name)
@@ -696,11 +805,17 @@ class CalibrationOverlay(tk.Frame):
     def refresh_values(self):
         current = self.buffer[self.selected_name]
         for key, btn in self.value_buttons.items():
-            btn.config(text=f"{current[key]}")
+            if key == "measureInterval":
+                btn.config(text=format_interval_display(current[key]))
+            else:
+                btn.config(text=f"{current[key]}")
 
     def open_keypad(self, key, label):
         current_val = self.buffer[self.selected_name][key]
-        TouchKeypad(self, f"{self.selected_name.upper()}: {label}", current_val, lambda v: self.update_val(key, v))
+        if key == "measureInterval":
+            IntervalKeypad(self, self.selected_name, current_val, lambda v: self.update_val(key, v))
+        else:
+            TouchKeypad(self, f"{self.selected_name.upper()}: {label}", current_val, lambda v: self.update_val(key, v))
 
     def update_val(self, key, new_val):
         self.buffer[self.selected_name][key] = new_val
@@ -715,6 +830,7 @@ class CalibrationOverlay(tk.Frame):
                 self.mqtt_client.publish("alarmatory/config", payload="reload", qos=1)
                 for name, vals in self.buffer.items():
                     self.mqtt_client.publish(f"alarmatory/cal/{name}", payload=str(vals["calibrationFactor"]), qos=1, retain=True)
+                    self.mqtt_client.publish(f"alarmatory/freq/{name}", payload=str(int(vals["measureInterval"])), qos=1, retain=True)
         except Exception as e:
             print(f"Failed to save calibration config: {e}")
         self.on_close()
@@ -857,7 +973,6 @@ class AlarmatoryTouchscreenApp:
 
     def handle_ui_update(self, bins_data):
         self.render_bin_statuses(bins_data)
-        # Live-refresh the graph if the Volume Used menu is currently open
         if self.vol_overlay is not None:
             self.vol_overlay.draw_graph()
 
@@ -870,6 +985,7 @@ class AlarmatoryTouchscreenApp:
         for name, info in bins_data.items():
             status = info.get("status", "OK")
             weight = info.get("weight", 0.0)
+            interval_sec = info.get("measureInterval", 10)
             alert_time = info.get("lastAlertTime")
 
             if status == "EMPTY":
@@ -897,7 +1013,7 @@ class AlarmatoryTouchscreenApp:
             )
             top_row.pack(fill="x")
 
-            detail_text = f"Weight: {weight:.2f} kg"
+            detail_text = f"Weight: {weight:.2f} kg  |  Poll: {format_interval_display(interval_sec)}"
             if alert_time:
                 detail_text += f"\nAlerted since: {alert_time}"
 

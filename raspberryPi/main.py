@@ -55,29 +55,36 @@ def publish_all_ui_states(client):
         ui_state[name] = {
             "weight": round(item.currentWeight, 2),
             "weightUsed": round(item.weightUsed, 2),
+            "measureInterval": item.measureInterval,
             "status": item.status,
             "lastAlertTime": item.lastAlertTime
         }
     client.publish("alarmatory/ui", payload=json.dumps(ui_state), qos=1, retain=True)
 
-def publish_all_calibrations(client):
+def publish_all_bin_settings(client):
     for name, item in consumables.items():
         client.publish(f"alarmatory/cal/{name}", payload=str(item.calibrationFactor), qos=1, retain=True)
+        client.publish(f"alarmatory/freq/{name}", payload=str(item.measureInterval), qos=1, retain=True)
 
 def on_connect(client, userdata, flags, rc):
     print(f"Connected to Mosquitto with result code {rc}")
     client.subscribe(MQTT_TOPIC)
-    publish_all_calibrations(client)
+    publish_all_bin_settings(client)
     publish_all_ui_states(client)
 
 def on_message(client, userdata, msg):
-    if msg.topic.startswith("alarmatory/status/") or msg.topic.startswith("alarmatory/cal/") or msg.topic == "alarmatory/ui":
+    if (
+        msg.topic.startswith("alarmatory/status/")
+        or msg.topic.startswith("alarmatory/cal/")
+        or msg.topic.startswith("alarmatory/freq/")
+        or msg.topic == "alarmatory/ui"
+    ):
         return
 
     if msg.topic == "alarmatory/config":
-        print("Reloading updated calibration parameters from config.json...")
+        print("Reloading updated calibration & frequency parameters from config.json...")
         load_consumables()
-        publish_all_calibrations(client)
+        publish_all_bin_settings(client)
         publish_all_ui_states(client)
         return
 

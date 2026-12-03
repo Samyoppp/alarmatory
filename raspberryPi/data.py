@@ -8,8 +8,22 @@ CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 USAGE_FILE = os.path.join(BASE_DIR, "usage_history.json")
 
 DEFAULT_SPECS = {
-    "zipties": {"weightUsed": 0.0, "weightFull": 6.0, "alertThreshold": 0.2, "warningThreshold": 0.3, "calibrationFactor": 26999.0},
-    "gluesticks": {"weightUsed": 0.0, "weightFull": 6.0, "alertThreshold": 0.2, "warningThreshold": 0.3, "calibrationFactor": 26999.0}
+    "zipties": {
+        "weightUsed": 0.0,
+        "weightFull": 6.0,
+        "alertThreshold": 0.2,
+        "warningThreshold": 0.3,
+        "calibrationFactor": 26999.0,
+        "measureInterval": 10
+    },
+    "gluesticks": {
+        "weightUsed": 0.0,
+        "weightFull": 6.0,
+        "alertThreshold": 0.2,
+        "warningThreshold": 0.3,
+        "calibrationFactor": 26999.0,
+        "measureInterval": 10
+    }
 }
 
 consumables = {}
@@ -33,6 +47,7 @@ def load_consumables():
     # Add or update existing bins in-place
     for name, s in specs.items():
         cal_factor = float(s.get("calibrationFactor", 26999.0))
+        measure_sec = max(1, int(s.get("measureInterval", 10)))
         if name in consumables:
             item = consumables[name]
             item.weightUsed = float(s["weightUsed"])
@@ -40,6 +55,7 @@ def load_consumables():
             item.alertThreshold = float(s["alertThreshold"])
             item.warningThreshold = float(s["warningThreshold"])
             item.calibrationFactor = cal_factor
+            item.measureInterval = measure_sec
         else:
             consumables[name] = Consumable(
                 name,
@@ -47,11 +63,12 @@ def load_consumables():
                 float(s["weightFull"]),
                 float(s["alertThreshold"]),
                 float(s["warningThreshold"]),
-                cal_factor
+                cal_factor,
+                measure_sec
             )
 
 def save_consumables_config():
-    """Persists current consumable parameters (including updated weightUsed) to config.json."""
+    """Persists current consumable parameters (including updated weightUsed & measureInterval) to config.json."""
     out = {}
     for name, item in consumables.items():
         out[name] = {
@@ -59,7 +76,8 @@ def save_consumables_config():
             "weightFull": item.weightFull,
             "alertThreshold": item.alertThreshold,
             "warningThreshold": item.warningThreshold,
-            "calibrationFactor": item.calibrationFactor
+            "calibrationFactor": item.calibrationFactor,
+            "measureInterval": int(item.measureInterval)
         }
     try:
         with open(CONFIG_FILE, "w") as f:
