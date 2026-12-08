@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from datetime import datetime
 import requests
 import paho.mqtt.client as mqtt
@@ -73,6 +74,13 @@ def on_connect(client, userdata, flags, rc):
     publish_all_ui_states(client)
 
 def on_message(client, userdata, msg):
+    if msg.topic.startswith("alarmatory/tare/"):
+        bin_name = msg.topic.split("/", 2)[2]
+        if bin_name in consumables:
+            consumables[bin_name].lastKnownWeight = None
+            print(f"Tare command received for [{bin_name}] — reset usage baseline.")
+        return
+
     if (
         msg.topic.startswith("alarmatory/status/")
         or msg.topic.startswith("alarmatory/cal/")
@@ -156,5 +164,10 @@ client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1)
 client.on_connect = on_connect
 client.on_message = on_message
 
-client.connect(MQTT_BROKER, MQTT_PORT, 60)
-client.loop_forever()
+while True:
+    try:
+        client.connect(MQTT_BROKER, MQTT_PORT, 60)
+        client.loop_forever()
+    except Exception as e:
+        print(f"MQTT connection failed ({e}), retrying in 3s...")
+        time.sleep(3)
