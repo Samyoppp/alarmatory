@@ -17,7 +17,7 @@ const int SCK_PIN = 6;
 
 HX711 scale;
 Preferences preferences;
-float calibration_factor = 26999.0;       // Default, overridden by flash/MQTT
+float calibration_factor = 26999.0;          // Default, overridden by flash/MQTT
 unsigned long measure_interval_ms = 10000UL; // Default 10s (10000 ms), overridden by flash/MQTT
 unsigned long lastMsg = 0;
 
@@ -27,11 +27,12 @@ const int yellowPin = 3;
 const int greenPin = 4;
 
 // Change per board/bin (e.g., "zipties", "gluesticks")
-const char* consumableName = "zipties"; 
+const char* consumableName = "gluesticks"; 
 
 String statusTopic;
 String calTopic;
 String freqTopic;
+String tareTopic;
 
 WiFiClient espClient;
 PubSubClient client(espClient);
@@ -75,7 +76,15 @@ void callback(char* topic, byte* payload, unsigned int length) {
   Serial.print("]: ");
   Serial.println(msg);
 
-  // 1. Handle Calibration Factor updates from Pi Technical Menu
+  // 1. Handle Tare command from Pi UI
+  if (topicStr == tareTopic) {
+    scale.tare();
+    lastMsg = millis() - measure_interval_ms; // Publish new 0.00 kg weight immediately
+    Serial.println("Scale tared to 0.00 kg via MQTT command.");
+    return;
+  }
+
+  // 2. Handle Calibration Factor updates from Pi Technical Menu
   if (topicStr == calTopic) {
     float newFactor = msg.toFloat();
     if (newFactor > 0.0 && newFactor != calibration_factor) {
@@ -92,7 +101,7 @@ void callback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // 2. Handle Per-Bin Measurement Interval updates (in seconds) from Pi
+  // 3. Handle Per-Bin Measurement Interval updates (in seconds) from Pi
   if (topicStr == freqTopic) {
     unsigned long newSec = (unsigned long)msg.toInt();
     if (newSec >= 1) {
@@ -114,7 +123,7 @@ void callback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // 3. Handle LED Status feedback from Pi
+  // 4. Handle LED Status feedback from Pi
   if (topicStr == statusTopic) {
     if (msg == "1") {
       setLEDStatus(HIGH, LOW, LOW);
@@ -137,6 +146,7 @@ void reconnect() {
       client.subscribe(statusTopic.c_str());
       client.subscribe(calTopic.c_str());
       client.subscribe(freqTopic.c_str());
+      client.subscribe(tareTopic.c_str());
     } else {
       Serial.print("failed, rc=");
       Serial.print(client.state());
@@ -157,6 +167,7 @@ void setup() {
   statusTopic = "alarmatory/status/" + String(consumableName);
   calTopic = "alarmatory/cal/" + String(consumableName);
   freqTopic = "alarmatory/freq/" + String(consumableName);
+  tareTopic = "alarmatory/tare/" + String(consumableName);
 
   // Load saved calibration factor and measurement interval from NVS flash
   preferences.begin("alarmatory", true);
